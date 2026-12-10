@@ -74,8 +74,8 @@ def test_full_corpus_sent_once_and_cached():
     assert [s.title for s in done["sources"]] == ["Reset your password"]
 
     first = client.calls[0]
-    assert first["model"] == "claude-opus-5-5"
-    assert first["fallbacks"] == "default" and first["betas"] == ["server-side-fallback-2026-07-01"]
+    assert first["model"] == "claude-haiku-5-5"
+    assert "fallbacks" not in first and "betas" not in first  # Haiku 5.5 has no server-side fallback
     assert "thinking" not in first and "temperature" not in first
     content = first["messages"][0]["content"]
     assert [b["type"] for b in content] == ["document", "document", "text"]
@@ -90,6 +90,15 @@ def test_full_corpus_sent_once_and_cached():
     assert second[2]["content"] == [{"type": "text", "text": "refunds?"}]
     # document_index 1 maps to the second article sent in turn 1
     assert len(conv.messages) == 4
+
+
+def test_fallbacks_sent_for_models_that_support_them(monkeypatch):
+    monkeypatch.setattr(botmod, "MODEL", "claude-opus-5-5")
+    client = FakeClient([reply(text("ok"))])
+    list(HelpBot(ARTICLES, client=client).stream_reply(Conversation(), "hi"))
+    call = client.calls[0]
+    assert call["model"] == "claude-opus-5-5"
+    assert call["fallbacks"] == "default" and call["betas"] == ["server-side-fallback-2026-07-01"]
 
 
 def test_refusal_rolls_back_turn():

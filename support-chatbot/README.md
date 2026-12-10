@@ -1,6 +1,6 @@
 # Help-center support chatbot
 
-A customer-facing chatbot that answers questions from your help-center articles, with sources, using the Claude API (Claude Opus 5.5).
+A customer-facing chatbot that answers questions from your help-center articles, with sources, using the Claude API (Claude Haiku 5.5 by default).
 
 ```
 help-desk API ──sync──▶ data/articles.json ──▶ HelpBot ──▶ Claude (Messages API, streaming)
@@ -13,10 +13,10 @@ help-desk API ──sync──▶ data/articles.json ──▶ HelpBot ──▶
 
 - **Sync:** `python -m helpbot sync <source>` pulls your published articles, converts the HTML to plain text, and writes a sorted JSON index.
 - **Grounding:** articles are sent to Claude as `document` blocks with **citations** turned on. The bot answers only from them and lists the articles it quoted. When the docs don't cover a question, it says so and points the customer to your support contact.
-- **Whole help center in context:** most help centers fit in Claude's 1M-token window. The bot attaches every article once, at the start of a conversation, and **prompt-caches** that prefix (1-hour TTL). Every conversation starts with the same prefix, so customers share the cache: after the first request, the articles bill at cache-read rates.
-- **Retrieval fallback:** above `HELPBOT_FULL_CORPUS_CHARS` (default 1.5M characters, about 375K tokens), the bot switches to a built-in BM25 search. Each turn then attaches only the top matches it hasn't already sent.
-- **Safety net:** requests opt into server-side **refusal fallbacks** (`fallbacks: "default"`, beta `server-side-fallback-2026-07-01`). If the model declines a request on policy grounds, the API reruns it on a fallback model. If the whole chain still declines, the customer gets a polite handoff message.
-- **History is append-only.** Earlier turns are never edited, which keeps the cache warm and satisfies Claude Opus 5.5's preserved-thinking checks.
+- **Whole help center in context:** small and mid-sized help centers fit comfortably in the prompt. The bot attaches every article once, at the start of a conversation, and **prompt-caches** that prefix (1-hour TTL). Every conversation starts with the same prefix, so customers share the cache: after the first request, the articles bill at cache-read rates.
+- **Retrieval fallback:** above `HELPBOT_FULL_CORPUS_CHARS`, the bot switches to a built-in BM25 search. Each turn then attaches only the top matches it hasn't already sent.
+- **Safety net:** if the model declines a request on policy grounds, the customer gets a polite handoff message. On models that support it (Opus 5.5, Sonnet 5.5, and others; not Haiku 5.5), requests also opt into server-side **refusal fallbacks** (`fallbacks: "default"`, beta `server-side-fallback-2026-07-01`), so the API first retries on a fallback model.
+- **History is append-only.** Earlier turns are never edited, which keeps the cache warm and satisfies the preserved-thinking checks on current Claude models.
 
 ## Setup
 
@@ -58,9 +58,9 @@ The web server exposes `POST /api/chat`, which returns Server-Sent Events, so yo
 |---|---|---|
 | `HELPBOT_PRODUCT_NAME` | `our product` | Used in the system prompt |
 | `HELPBOT_SUPPORT_CONTACT` | generic | Where the bot sends customers it can't help, e.g. a ticket-form URL |
-| `HELPBOT_MODEL` | `claude-opus-5-5` | |
+| `HELPBOT_MODEL` | `claude-haiku-5-5` | Cheapest option. Switch to `claude-sonnet-5-5` or `claude-opus-5-5` if answers on your real questions aren't good enough |
 | `HELPBOT_EFFORT` | `medium` | `low` is faster and cheaper for simple FAQ traffic. Measure answer quality before changing it |
-| `HELPBOT_FULL_CORPUS_CHARS` | `1500000` | Above this, switch to retrieval mode |
+| `HELPBOT_FULL_CORPUS_CHARS` | `250000` on Haiku, `1500000` otherwise | Above this, switch to retrieval mode. Haiku 5.5 charges 5x more once a prompt passes 100K tokens, so its default keeps prompts well below that |
 | `HELPBOT_TOP_K` | `8` | Articles per turn in retrieval mode |
 
 ## Tests
@@ -69,7 +69,7 @@ The web server exposes `POST /api/chat`, which returns Server-Sent Events, so yo
 pytest
 ```
 
-The tests use a fake client and make no API calls. They cover the request shape (documents, cache breakpoints, fallbacks), the append-only history, rollback on refusals and errors, citation-to-article mapping, and retrieval.
+The tests use a fake client and make no API calls. They cover the request shape (documents, cache breakpoints, fallbacks only where supported), the append-only history, rollback on refusals and errors, citation-to-article mapping, and retrieval.
 
 ## Before production
 

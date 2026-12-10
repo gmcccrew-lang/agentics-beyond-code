@@ -14,7 +14,7 @@ Each user turn is a list of content blocks: zero or more `document` blocks
 
 History is kept append-only (earlier turns are never edited), which both keeps
 the prompt cache warm and satisfies preserved thinking's history check on
-Claude Opus 5.5.
+current Claude models (Haiku 5.5, Sonnet 5.5, Opus 5.5).
 """
 
 from __future__ import annotations
@@ -28,9 +28,15 @@ import anthropic
 from .articles import Article
 from .retrieval import BM25, corpus_chars
 
-MODEL = os.environ.get("HELPBOT_MODEL", "claude-opus-5-5")
+MODEL = os.environ.get("HELPBOT_MODEL", "claude-haiku-5-5")
 EFFORT = os.environ.get("HELPBOT_EFFORT", "medium")  # low | medium | high | xhigh | max
-FULL_CORPUS_CHARS = int(os.environ.get("HELPBOT_FULL_CORPUS_CHARS", "1500000"))  # ~375K tokens
+# Claude Haiku 5.5 bills 5x more per token once a prompt passes 100K tokens, so
+# keep the whole-corpus prompt well under that (~60-80K tokens) on Haiku.
+_DEFAULT_FULL_CORPUS = "250000" if "haiku" in MODEL else "1500000"
+FULL_CORPUS_CHARS = int(os.environ.get("HELPBOT_FULL_CORPUS_CHARS", _DEFAULT_FULL_CORPUS))
+# Models that accept server-side refusal fallbacks (Claude Haiku 5.5 has none).
+FALLBACK_MODELS = {"claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5",
+                   "claude-fable-5-2", "claude-fable-5-1"}
 TOP_K = int(os.environ.get("HELPBOT_TOP_K", "8"))
 PRODUCT_NAME = os.environ.get("HELPBOT_PRODUCT_NAME", "our product")
 SUPPORT_CONTACT = os.environ.get(
@@ -130,6 +136,11 @@ class HelpBot:
         sent_before = len(conv.sent)
         conv.sent.extend(new_docs)
 
+        extra = {}
+        if MODEL in FALLBACK_MODELS:
+            # On a policy decline, the API re-runs the request on the
+            # server-chosen fallback model inside the same call.
+            extra = {"betas": [FALLBACK_BETA], "fallbacks": "default"}
         try:
             with self.client.beta.messages.stream(
                 model=MODEL,
@@ -138,10 +149,7 @@ class HelpBot:
                 messages=conv.messages,
                 output_config={"effort": EFFORT},
                 cache_control={"type": "ephemeral"},  # caches the growing conversation prefix
-                # On a policy decline, the API re-runs the request on the
-                # server-chosen fallback model inside the same call.
-                betas=[FALLBACK_BETA],
-                fallbacks="default",
+                **extra,
             ) as stream:
                 for text in stream.text_stream:
                     yield {"type": "text", "text": text}
