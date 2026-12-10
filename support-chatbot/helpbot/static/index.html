@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Help Center Assistant</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2330; --muted:#667085; --accent:#2f5bea; --line:#e4e7ec; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
+  main { max-width:720px; margin:0 auto; height:100vh; display:flex; flex-direction:column; padding:16px; }
+  header { font-weight:600; padding:8px 4px 16px; }
+  #log { flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:12px; padding:4px; }
+  .msg { max-width:85%; padding:10px 14px; border-radius:14px; white-space:pre-wrap; }
+  .user { align-self:flex-end; background:var(--accent); color:#fff; }
+  .bot { align-self:flex-start; background:var(--card); border:1px solid var(--line); }
+  .sources { margin-top:8px; padding-top:8px; border-top:1px solid var(--line); font-size:13px; color:var(--muted); white-space:normal; }
+  .sources a { color:var(--accent); }
+  .error { color:#b42318; }
+  form { display:flex; gap:8px; padding-top:12px; }
+  input { flex:1; padding:12px 14px; border:1px solid var(--line); border-radius:10px; font:inherit; }
+  button { padding:0 18px; border:0; border-radius:10px; background:var(--accent); color:#fff; font:inherit; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:default; }
+</style>
+</head>
+<body>
+<main>
+  <header>Help Center Assistant</header>
+  <div id="log" aria-live="polite"></div>
+  <form id="f">
+    <input id="q" placeholder="Ask a question about our product…" autocomplete="off" required maxlength="4000">
+    <button id="send">Send</button>
+  </form>
+</main>
+<script>
+let conversationId = null;
+const log = document.getElementById("log"), form = document.getElementById("f"),
+      input = document.getElementById("q"), send = document.getElementById("send");
+
+function bubble(cls, text) {
+  const d = document.createElement("div");
+  d.className = "msg " + cls; d.textContent = text;
+  log.appendChild(d); log.scrollTop = log.scrollHeight; return d;
+}
+
+function renderSources(el, sources) {
+  if (!sources.length) return;
+  const box = document.createElement("div"); box.className = "sources";
+  box.append("Sources: ");
+  sources.forEach((s, i) => {
+    if (i) box.append(" · ");
+    if (s.url) { const a = document.createElement("a"); a.href = s.url; a.target = "_blank"; a.rel = "noopener"; a.textContent = s.title; box.append(a); }
+    else box.append(s.title);
+  });
+  el.appendChild(box);
+}
+
+form.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const message = input.value.trim(); if (!message) return;
+  input.value = ""; send.disabled = true;
+  bubble("user", message);
+  const out = bubble("bot", ""); const textNode = document.createTextNode(""); out.appendChild(textNode);
+  try {
+    const res = await fetch("/api/chat", { method: "POST", headers: {"Content-Type": "application/json"},
+                                           body: JSON.stringify({conversation_id: conversationId, message}) });
+    if (res.status === 404) { conversationId = null; throw new Error("Session expired - please ask again."); }
+    if (!res.ok) throw new Error("Request failed (" + res.status + ")");
+    const reader = res.body.getReader(), dec = new TextDecoder(); let buf = "";
+    while (true) {
+      const {value, done} = await reader.read(); if (done) break;
+      buf += dec.decode(value, {stream: true});
+      let i;
+      while ((i = buf.indexOf("\n\n")) >= 0) {
+        const line = buf.slice(0, i); buf = buf.slice(i + 2);
+        if (!line.startsWith("data: ")) continue;
+        const ev = JSON.parse(line.slice(6));
+        if (ev.type === "start") conversationId = ev.conversation_id;
+        else if (ev.type === "text") { textNode.data += ev.text; log.scrollTop = log.scrollHeight; }
+        else if (ev.type === "done") renderSources(out, ev.sources);
+        else if (ev.type === "error") { out.classList.add("error"); textNode.data += ev.message; }
+      }
+    }
+  } catch (err) { out.classList.add("error"); textNode.data = err.message; }
+  send.disabled = false; input.focus();
+});
+</script>
+</body>
+</html>

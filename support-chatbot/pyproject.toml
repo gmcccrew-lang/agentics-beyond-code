@@ -1,0 +1,19 @@
+[project]
+name = "helpbot"
+version = "0.1.0"
+description = "Support chatbot over help-center articles, built on the Claude API"
+requires-python = ">=3.10"
+dependencies = [
+    "anthropic>=2.20",
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.setuptools]
+packages = ["helpbot", "helpbot.sources"]
+
+[tool.setuptools.package-data]
+helpbot = ["static/*.html"]
